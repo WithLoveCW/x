@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link
+    href="https://fonts.googleapis.com/css?family=Open+Sans:400,300,300italic,400italic,600,600italic,700italic,700"
+    rel="stylesheet"
+  />
+  <title>Scratch Card</title>
+
+  <style>
+    html {
+      box-sizing: border-box;
+    }
+    *, *::before, *::after {
+      box-sizing: inherit;
+    }
+
+    body {
+      margin: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      background-color: #f0f0f0;
+    }
+
+    .sc__wrapper {
+      width: auto;
+      height: 100vh;
+      max-width: calc(100vh * (1080 / 1920));
+      aspect-ratio: 1080 / 1920;
+      border: 5px solid white;
+      position: relative;
+    }
+
+    .sc__container {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .sc__container img {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      display: block; /* ensure back image is always visible */
+    }
+
+    .sc__container canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+
+  <!-- Confetti library -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+</head>
+
+
+<body>
+  <div class="sc__wrapper">
+    <div id="js--sc--container" class="sc__container">
+      <img id="backgroundImage" src="./images/back.jpeg" alt="Background Image" />
+      <canvas id="scratchCanvas"></canvas>
+    </div>
+  </div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const canvas = document.getElementById("scratchCanvas");
+      const container = document.getElementById("js--sc--container");
+      const backgroundImage = document.getElementById("backgroundImage");
+      const ctx = canvas.getContext("2d");
+
+      const devicePixelRatio = window.devicePixelRatio || 1;
+
+      // Fit canvas to container
+      const containerWidth = container.clientWidth * devicePixelRatio;
+      const containerHeight = container.clientHeight * devicePixelRatio;
+      canvas.width = containerWidth;
+      canvas.height = containerHeight;
+
+      // Silver box region (approx area where progress counts)
+      const BOX_REGION = {
+        x: 0.07,
+        y: 0.24,
+        width: 0.86,
+        height: 0.40
+      };
+
+      // Scratch state
+      let isScratching = false;
+      let hasFiredConfetti = false;
+      let scratchMovesInBox = 0;
+
+      // ⭐ Your perfect value
+      const MOVES_THRESHOLD = 720;
+
+      // Smooth brush vars
+      let lastX = null;
+      let lastY = null;
+
+      // Load top/front scratch image
+      const frontImage = new Image();
+      frontImage.src = "./images/front.jpeg";
+
+      frontImage.onload = () => {
+        ctx.drawImage(frontImage, 0, 0, containerWidth, containerHeight);
+        ctx.globalCompositeOperation = "destination-out";
+
+        backgroundImage.style.display = "block";
+
+        canvas.addEventListener("mousedown", startScratch);
+        canvas.addEventListener("touchstart", startScratch, { passive: false });
+
+        canvas.addEventListener("mouseup", endScratch);
+        canvas.addEventListener("mouseleave", endScratch);
+        canvas.addEventListener("touchend", endScratch);
+        canvas.addEventListener("touchcancel", endScratch);
+      };
+
+      function startScratch(event) {
+        event.preventDefault();
+        isScratching = true;
+        lastX = null;
+        lastY = null;
+
+        scratch(event);
+
+        canvas.addEventListener("mousemove", scratch);
+        canvas.addEventListener("touchmove", scratch, { passive: false });
+      }
+
+      function endScratch() {
+        isScratching = false;
+        lastX = null;
+        lastY = null;
+
+        canvas.removeEventListener("mousemove", scratch);
+        canvas.removeEventListener("touchmove", scratch);
+      }
+
+      function scratch(event) {
+        if (!isScratching) return;
+
+        event.preventDefault();
+
+        const rect = canvas.getBoundingClientRect();
+        const scale = devicePixelRatio;
+
+        let clientX, clientY;
+        if (event.touches && event.touches[0]) {
+          clientX = event.touches[0].clientX;
+          clientY = event.touches[0].clientY;
+        } else {
+          clientX = event.clientX;
+          clientY = event.clientY;
+        }
+
+        const x = (clientX - rect.left) * scale;
+        const y = (clientY - rect.top) * scale;
+
+        const radius = 8 * scale;
+
+        if (lastX !== null && lastY !== null) {
+          const dx = x - lastX;
+          const dy = y - lastY;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          const steps = Math.max(1, Math.ceil(distance / (radius * 0.5)));
+
+          for (let i = 1; i <= steps; i++) {
+            const ix = lastX + (dx * i) / steps;
+            const iy = lastY + (dy * i) / steps;
+
+            ctx.beginPath();
+            ctx.arc(ix, iy, radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            trackProgress(ix, iy);
+          }
+        } else {
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          trackProgress(x, y);
+        }
+
+        lastX = x;
+        lastY = y;
+      }
+
+      function trackProgress(px, py) {
+        if (hasFiredConfetti) return;
+
+        const nx = px / canvas.width;
+        const ny = py / canvas.height;
+
+        if (
+          nx >= BOX_REGION.x &&
+          nx <= BOX_REGION.x + BOX_REGION.width &&
+          ny >= BOX_REGION.y &&
+          ny <= BOX_REGION.y + BOX_REGION.height
+        ) {
+          scratchMovesInBox++;
+
+          if (scratchMovesInBox >= MOVES_THRESHOLD) {
+            hasFiredConfetti = true;
+            launchConfetti();
+          }
+        }
+      }
+
+      // 🎉 3 bursts: 0s, +2s, +4s + sparkle drip
+      function launchConfetti() {
+        if (typeof confetti !== "function") return;
+
+        // Burst #1 immediately
+        confetti({
+          particleCount: 220,
+          spread: 70,
+          startVelocity: 45,
+          origin: { y: 0.6 }
+        });
+
+        // Burst #2 after 2 seconds
+        setTimeout(() => {
+          confetti({
+            particleCount: 260,
+            spread: 80,
+            startVelocity: 55,
+            origin: { y: 0.5 }
+          });
+        }, 2000);
+
+        // Burst #3 after 4 seconds
+        setTimeout(() => {
+          confetti({
+            particleCount: 300,
+            spread: 90,
+            startVelocity: 60,
+            origin: { y: 0.6 }
+          });
+        }, 4000);
+
+        // Sparkle dripping effect for 1.2s
+        const duration = 1200;
+        const end = Date.now() + duration;
+
+        (function frame() {
+          confetti({
+            particleCount: 6,
+            spread: 70,
+            startVelocity: 30,
+            origin: { x: 0.1, y: 0.8 }
+          });
+
+          confetti({
+            particleCount: 6,
+            spread: 70,
+            startVelocity: 30,
+            origin: { x: 0.9, y: 0.8 }
+          });
+
+          if (Date.now() < end) {
+            requestAnimationFrame(frame);
+          }
+        })();
+      }
+    });
+
+    // Resize responsiveness
+    window.addEventListener("resize", () => {
+      location.reload();
+    });
+  </script>
+</body>
+
+</html>
